@@ -7,6 +7,17 @@ import java.lang.reflect.Proxy
 import java.util.regex.Pattern
 
 class EnvHook(classLoader: ClassLoader) : BaseHook(classLoader) {
+    // Older clients use a no-arg getter; newer ones pass the context explicitly.
+    private fun Class<*>.hookConfigGetter(methodName: String?, resultType: Class<*>, hooker: Hooker) {
+        if (methodName == null) return
+        val getters = declaredMethods.filter { method ->
+            method.name == methodName && resultType.isAssignableFrom(method.returnType) &&
+                (method.parameterTypes.isEmpty() || method.parameterTypes.contentEquals(arrayOf(this)))
+        }
+        if (getters.isEmpty()) Log.w("Env: no compatible getter $name#$methodName")
+        getters.forEach { it.hookAfterMethod(hooker) }
+    }
+
     override fun startHook() {
         Log.d("startHook: Env")
 
@@ -20,10 +31,7 @@ class EnvHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                         ?: result.remove(config.key)
                 }
             }
-            // v8.28.0 - ?
-            runCatching { it.hookAfterMethod(instance.getPreBuiltConfigMethod(), hooker = hooker) }
-            // ? - v8.48.0 ..
-            runCatching { it.hookAfterMethod(instance.getPreBuiltConfigMethod(), it, hooker = hooker) }
+            it.hookConfigGetter(instance.getPreBuiltConfigMethod(), Map::class.java, hooker)
         }
 
         // TypedContext
@@ -37,10 +45,7 @@ class EnvHook(classLoader: ClassLoader) : BaseHook(classLoader) {
                     } ?: result.edit().remove(config.key).apply()
                 }
             }
-            // v8.28.0 - ?
-            runCatching { it.hookAfterMethod(instance.getDataSPMethod(), hooker = hooker) }
-            // ? - v8.48.0 ..
-            runCatching { it.hookAfterMethod(instance.getDataSPMethod(), it, hooker = hooker) }
+            it.hookConfigGetter(instance.getDataSPMethod(), SharedPreferences::class.java, hooker)
         }
 
         "com.bilibili.lib.blconfig.internal.OverrideConfig".findClassOrNull(mClassLoader)
