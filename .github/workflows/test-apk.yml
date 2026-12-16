@@ -12,18 +12,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
       - name: Install Android build tools
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;4.1.2'
+        run: >-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;4.1.2'
       - name: Build debug APK
         run: bash ./gradlew --no-daemon -PappVerName="${GITHUB_SHA:0:10}" :app:assembleDebug
       - name: Verify APK signature
@@ -31,7 +32,7 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk BiliRoaming-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose BiliRoaming-debug.apk
           sha256sum BiliRoaming-debug.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: BiliRoaming-debug
           path: BiliRoaming-debug.apk
