@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.28)
+project(biliroaming)
+set(JNI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/jni")
+add_subdirectory("${JNI_DIR}/dex_builder" dex_builder)
+add_library(biliroaming SHARED "${JNI_DIR}/biliroaming.cc")
+target_link_libraries(biliroaming PRIVATE log dex_builder_static)

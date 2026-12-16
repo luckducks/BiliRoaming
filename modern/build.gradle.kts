@@ -19,10 +19,10 @@ android {
         }
     }
     externalNativeBuild.cmake {
-        path = file("../app/src/main/jni/CMakeLists.txt")
+        path = file("CMakeLists.txt")
         version = "4.1.2"
     }
-    buildFeatures { buildConfig = true; prefab = true }
+    buildFeatures { buildConfig = true }
     androidResources { additionalParameters += listOf("--allow-reserved-package-id", "--package-id", "0x23") }
     sourceSets["main"].apply {
         res.srcDir("../app/src/main/res")
@@ -42,7 +42,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     compileOnly("io.github.libxposed:api:102.0.0")
     implementation("io.github.libxposed:service:102.0.0")
-    implementation("org.lsposed.libcxx:libcxx:29.0.14206865")
     implementation("com.google.protobuf:protobuf-kotlin-lite:4.30.2")
     implementation("com.google.protobuf:protobuf-javalite:4.30.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
