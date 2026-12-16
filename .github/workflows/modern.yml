@@ -1,0 +1,39 @@
+name: Modern API 102
+on:
+  push:
+    branches: [feature/modern-api-102]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - name: Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"'
+      - name: Test and assemble
+        run: gradle -p modern --no-daemon --max-workers=2 testDebugUnitTest assembleDebug
+      - name: Verify package
+        run: |
+          cp modern/build/outputs/apk/debug/*.apk BiliRoaming-Modern.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose BiliRoaming-Modern.apk
+          python3 modern/check_apk.py BiliRoaming-Modern.apk
+          sha256sum BiliRoaming-Modern.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BiliRoaming-Modern
+          path: |
+            BiliRoaming-Modern.apk
+            SHA256SUMS
+          if-no-files-found: error
