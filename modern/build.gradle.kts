@@ -14,7 +14,7 @@ android {
         versionName = providers.environmentVariable("GITHUB_SHA").orNull?.take(10) ?: "local"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
         externalNativeBuild.cmake {
-            arguments += listOf("-DANDROID_STL=none", "-DCMAKE_CXX_STANDARD=23", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+            arguments += listOf("-DANDROID_STL=c++_static", "-DCMAKE_CXX_STANDARD=23", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
             targets += "biliroaming"
         }
     }
