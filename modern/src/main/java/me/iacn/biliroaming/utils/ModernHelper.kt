@@ -13,18 +13,6 @@ object Host {
 typealias Unhook = XposedInterface.HookHandle
 typealias Hooker = (MethodHookParam) -> Unit
 typealias Replacer = (MethodHookParam) -> Any?
-class MethodHookParam(val method: Executable, val thisObject: Any, val args: Array<Any?>) {
-    var finished = false
-    private var value: Any? = null
-    private var error: Throwable? = null
-    var result: Any?
-        get() = value
-        set(v) { finished=true; value=v; error=null }
-    var throwable: Throwable?
-        get() = error
-        set(v) { finished=true; value=null; error=v }
-    fun hasThrowable() = error != null
-}
 fun MethodHookParam.invokeOriginalMethod(): Any? {
     val m = method as Method
     return Host.api.getInvoker(m).setType(XposedInterface.Invoker.Type.ORIGIN)
@@ -32,7 +20,7 @@ fun MethodHookParam.invokeOriginalMethod(): Any? {
 }
 private fun bind(m: Executable, before: Hooker?, after: Hooker?): Unhook? = try {
     Host.api.hook(m).intercept { chain ->
-        val call = MethodHookParam(m, chain.thisObject ?: m.declaringClass, chain.args.toTypedArray())
+        val call = MethodHookParam(m, chain.thisObject, chain.args.toTypedArray())
         before?.invoke(call)
         if (!call.finished) try { call.result = chain.proceed(call.args) } catch (e: Throwable) { call.throwable=e }
         after?.invoke(call)
@@ -60,11 +48,11 @@ fun String.replaceMethod(classLoader:ClassLoader,method:String?,vararg args:Any?
 fun Class<*>.replaceAllMethods(methodName:String?,replacer:Replacer) = declaredMethods.filter { it.name==methodName }.mapNotNull { it.replaceMethod(replacer) }.toSet()
 @JvmName("bridgefindClass0")
 private fun findClass(name:String,cl:ClassLoader?)=Class.forName(name,false,cl)
-private fun findClassIfExists(name:String,cl:ClassLoader?)=runCatchingOrNull { findClass(name,cl) }
+private fun findClassIfExists(name:String,cl:ClassLoader?)=runCatching { findClass(name,cl) }.getOrNull()
 private fun parents(c:Class<*>) = generateSequence<Class<*>>(c) { it.superclass }
 @JvmName("bridgefindField0")
-private fun findField(c:Class<*>,n:String?) = parents(c).firstNotNullOfOrNull { runCatchingOrNull { getDeclaredField(n!!) } }?.apply { isAccessible=true } ?: throw NoSuchFieldException(n)
-private fun findFieldIfExists(c:Class<*>,n:String?) = runCatchingOrNull { findField(c,n) }
+private fun findField(c:Class<*>,n:String?) = parents(c).firstNotNullOfOrNull { cls -> runCatching { cls.getDeclaredField(n!!) }.getOrNull() }?.apply { isAccessible=true } ?: throw NoSuchFieldException(n)
+private fun findFieldIfExists(c:Class<*>,n:String?) = runCatching { findField(c,n) }.getOrNull()
 @JvmName("bridgefindFirstFieldByExactType0")
 fun findFirstFieldByExactType(c:Class<*>,t:Class<*>?) = parents(c).flatMap { it.declaredFields.asSequence() }.first { it.type==t }.apply { isAccessible=true }
 @JvmName("bridgegetObjectField0")
