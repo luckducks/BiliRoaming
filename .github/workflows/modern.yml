@@ -21,7 +21,12 @@ jobs:
         with:
           gradle-version: '9.3.1'
       - name: Android SDK
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"'
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --list > "$RUNNER_TEMP/packages"
+          platform=$(awk '$1 == "platforms;android-37" || $1 == "platforms;android-37.0" {print $1; exit}' "$RUNNER_TEMP/packages")
+          if [ -n "$platform" ]; then "$sdk" "$platform"; fi
+          "$sdk" 'build-tools;36.0.0'
       - name: Test and assemble
         run: gradle -p modern --no-daemon --max-workers=2 testDebugUnitTest assembleDebug
       - name: Verify package
