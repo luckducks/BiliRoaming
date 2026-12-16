@@ -40,7 +40,7 @@ jobs:
           sha256sum BiliRoaming-Modern.apk | tee SHA256SUMS
       - name: Test and assemble release
         run: |
-          gradle -p modern --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx5g -Pkotlin.compiler.execution.strategy=in-process testReleaseUnitTest assembleRelease
+          gradle -p modern --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx5g -Pkotlin.compiler.execution.strategy=in-process testDebugUnitTest assembleRelease
           cp modern/build/outputs/apk/release/*-unsigned.apk Modern-unsigned.apk
           python3 modern/check_apk.py Modern-unsigned.apk
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 Modern-unsigned.apk
