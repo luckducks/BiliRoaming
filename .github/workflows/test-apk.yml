@@ -26,7 +26,11 @@ jobs:
         run: >-
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865' 'cmake;4.1.2'
       - name: Build debug APK
-        run: bash ./gradlew --no-daemon -PappVerName="${GITHUB_SHA:0:10}" :app:assembleDebug
+        run: >-
+          bash ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs=-Xmx5g
+          -Pkotlin.compiler.execution.strategy=in-process
+          -PappVerName="${GITHUB_SHA:0:10}" :app:assembleDebug
       - name: Verify APK signature
         run: |
           cp app/build/outputs/apk/debug/*.apk BiliRoaming-debug.apk
