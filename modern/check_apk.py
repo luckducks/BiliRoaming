@@ -13,4 +13,10 @@ with ZipFile(sys.argv[1]) as apk:
     for name in ('ModernEntry', 'StatusActivity'):
         assert any(('Lme/iacn/biliroaming/modern/' + name + ';').encode() in d for d in dex), name
     assert not any(b'Lde/robv/android/xposed/' in d for d in dex)
-    print('Verified modern entry, scope, module properties and DEX references')
+    modules = Path(__file__).with_name('business.txt').read_text().splitlines()
+    assert len(set(modules)) == 50
+    for name in modules:
+        assert any(('/' + name + ';').encode() in data for data in dex), name
+    for abi in ('arm64-v8a', 'armeabi-v7a', 'x86'):
+        assert 'lib/' + abi + '/libbiliroaming.so' in apk.namelist()
+    print('Verified 50 business references and three ABIs')

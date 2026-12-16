@@ -6,7 +6,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Resources;
 
 final class ModuleResources {
-    private final Resources resources;
+    final Resources resources;
     ModuleResources(Context host, ApplicationInfo info) throws PackageManager.NameNotFoundException {
         resources = host.getPackageManager().getResourcesForApplication(info);
         if (!info.packageName.equals(resources.getResourcePackageName(info.descriptionRes))

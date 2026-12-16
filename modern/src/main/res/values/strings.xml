@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">哔哩漫游 · Modern 102</string>
-    <string name="description">验证框架连接、作用域与进程加载。此版本不修改客户端行为。</string>
+    <string name="modern_name">哔哩漫游 · Modern 102</string>
+    <string name="modern_description">API 102 业务测试版，功能开关在客户端哔哩漫游设置中。</string>
 </resources>

@@ -53,6 +53,7 @@ public final class ModernEntry extends XposedModule {
                 @Override public void onActivityResumed(Activity activity) {
                     app.unregisterActivityLifecycleCallbacks(this);
                     diagnostics.event("first-resume");
+                    me.iacn.biliroaming.XposedInit.late();
                 }
                 @Override public void onActivityCreated(Activity activity, Bundle state) {}
                 @Override public void onActivityStarted(Activity activity) {}
@@ -66,6 +67,7 @@ public final class ModernEntry extends XposedModule {
             var info = getModuleApplicationInfo();
             resources = new ModuleResources(app, info);
             diagnostics.event("resources=ok package=" + info.packageName);
+            me.iacn.biliroaming.XposedInit.start(app, process, info.sourceDir, resources.resources, this);
         } catch (android.content.pm.PackageManager.NameNotFoundException | Resources.NotFoundException e) {
             diagnostics.failure("resources=unavailable", e);
         }

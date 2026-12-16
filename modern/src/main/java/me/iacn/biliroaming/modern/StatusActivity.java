@@ -1,6 +1,7 @@
 package me.iacn.biliroaming.modern;
 
 import android.app.Activity;
+import me.iacn.biliroaming.R;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -47,7 +48,7 @@ public final class StatusActivity extends Activity {
         int pad = Math.round(24 * getResources().getDisplayMetrics().density);
         panel.setPadding(pad, pad * 3, pad, pad * 2);
         TextView title = new TextView(this);
-        title.setText(R.string.app_name);
+        title.setText(R.string.modern_name);
         title.setTextSize(24);
         panel.addView(title);
         status = new TextView(this);
