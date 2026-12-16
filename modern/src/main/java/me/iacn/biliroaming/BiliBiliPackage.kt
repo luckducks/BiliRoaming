@@ -1025,5 +1025,1499 @@ class BiliBiliPackage constructor(private val mClassLoader: ClassLoader, mContex
                         }?.declaringClass
                     }?.name ?: return@class_
                 }
+                val contextIndex = dexHelper.encodeClassIndex(Context::class.java)
+                val listIndex = dexHelper.encodeClassIndex(List::class.java)
+                // 旧版 DEX 扫描链: 先通过字符串定位 HomeUserCenter 类
+                val homeUserCenterClasses = dexHelper.findMethodUsingString(
+                    "main.my-information.noportrait.0.show",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull { dexHelper.decodeMethodIndex(it)?.declaringClass }.toList()
+                val legacyResult = homeUserCenterClasses.mapNotNull { homeUserCenterClass ->
+                        val homeUserCenterIndex = dexHelper.encodeClassIndex(homeUserCenterClass)
+                        val addSettingMethod = dexHelper.findMethodUsingString(
+                            "bilibili://main/scan",
+                            true,
+                            -1,
+                            -1,
+                            null,
+                            homeUserCenterIndex,
+                            null,
+                            longArrayOf(contextIndex),
+                            null,
+                            false
+                        ).asSequence().mapNotNull {
+                            dexHelper.decodeMethodIndex(it) as? Method
+                        }.firstOrNull {
+                            it.parameterTypes.size == 2 &&
+                                    it.parameterTypes[1] != List::class.java
+                        } ?: dexHelper.findMethodUsingString(
+                            "activity://main/preference",
+                            true,
+                            -1,
+                            -1,
+                            null,
+                            homeUserCenterIndex,
+                            null,
+                            longArrayOf(contextIndex, listIndex),
+                            null,
+                            true
+                        ).asSequence().firstNotNullOfOrNull {
+                            dexHelper.decodeMethodIndex(it)
+                        } ?: dexHelper.findMethodUsingString(
+                            "bilibili://main/preference",
+                            true,
+                            -1,
+                            -1,
+                            null,
+                            homeUserCenterIndex,
+                            null,
+                            longArrayOf(contextIndex, listIndex),
+                            null,
+                            true
+                        ).asSequence().firstNotNullOfOrNull {
+                            dexHelper.decodeMethodIndex(it)
+                        }
+                        addSettingMethod?.let { homeUserCenterClass to it }
+                    }.toList()
+                if (legacyResult.isNotEmpty()) {
+                    legacyResult.forEach { (cls, method) ->
+                        homeUserCenter += homeUserCenter {
+                            class_ = class_ { name = cls.name }
+                            addSetting = method { name = method.name }
+                        }
+                    }
+                } else {
+                    // 8.97.0: addSetting 方法未找到，通过字符串扫描拿到的类找菜单适配器
+                    val adapterType =
+                        ("androidx.recyclerview.widget.RecyclerView\$Adapter" from classloader)
+                            ?: ("android.support.v7.widget.RecyclerView\$Adapter" from classloader)
+                    mineAdapter = class_ {
+                        adapterType ?: return@class_
+                        name = homeUserCenterClasses.firstNotNullOfOrNull { cls ->
+                            cls.declaredFields.firstOrNull {
+                                adapterType.isAssignableFrom(it.type)
+                            }?.type?.name
+                        } ?: return@class_
+                    }
+                }
+            }
+            drawer = drawer {
+                val navigationViewClass =
+                    "android.support.design.widget.NavigationView" from classloader
+                val regex = Regex("^tv\\.danmaku\\.bili\\.ui\\.main2\\.[^.]*$")
+                class_ = class_ {
+                    name = classesList.filter {
+                        it.startsWith("tv.danmaku.bili.ui.main2")
+                    }.filter { it.matches(regex) }.firstOrNull { c ->
+                        c.findClass(classloader).declaredFields.any {
+                            it.type == navigationViewClass
+                        }
+                    } ?: return@class_
+                }
+                val drawerLayoutClass = "androidx.drawerlayout.widget.DrawerLayout" from classloader
+                    ?: "android.support.v4.widget.DrawerLayout" from classloader ?: return@drawer
+                layout = class_ { name = drawerLayoutClass.name }
+                layoutParams = class_ {
+                    name = drawerLayoutClass.declaredClasses.firstOrNull {
+                        it.superclass == ViewGroup.MarginLayoutParams::class.java
+                    }?.name ?: return@class_
+                }
+                try {
+                    open = method {
+                        name = drawerLayoutClass.getMethod(
+                            "openDrawer",
+                            View::class.java,
+                            Boolean::class.javaPrimitiveType
+                        ).name ?: throw Throwable()
+                    }
+                    close = method {
+                        name = drawerLayoutClass.getMethod(
+                            "closeDrawer",
+                            View::class.java,
+                            Boolean::class.javaPrimitiveType
+                        ).name ?: throw Throwable()
+                    }
+                } catch (e: Throwable) {
+                    val a = drawerLayoutClass.declaredMethods.filter {
+                        Modifier.isPublic(it.modifiers) &&
+                                it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java &&
+                                it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+                    }.map { it.name }.toTypedArray()
+                    if (a.size == 2) {
+                        open = method { name = a[0] }
+                        close = method { name = a[1] }
+                    }
+                }
+                isOpen = method {
+                    name = runCatchingOrNull {
+                        drawerLayoutClass.getMethod("isDrawerOpen", View::class.java).name
+                    } ?: drawerLayoutClass.declaredMethods.firstOrNull {
+                        Modifier.isPublic(it.modifiers) &&
+                                it.parameterTypes.size == 1 && it.parameterTypes[0] == View::class.java &&
+                                it.returnType == Boolean::class.javaPrimitiveType
+                    }?.name ?: return@method
+                }
+            }
+            downloadThread = downloadThread {
+                val viewHostClass = (if (platform == "android_hd")
+                    "tv.danmaku.bili.ui.offline.HdOfflineDowningFragment".from(classloader)
+                else
+                    "tv.danmaku.bili.ui.offline.DownloadingActivity".from(classloader))
+                    ?: return@downloadThread
+                viewHost = class_ { name = viewHostClass.name }
+                field = field {
+                    name = viewHostClass.declaredFields.find {
+                        it.type == Int::class.javaPrimitiveType
+                    }?.name ?: return@downloadThread
+                }
+                val onTaskCountClickMethod = viewHostClass.declaredMethods.find { m ->
+                    m.isSynthetic && m.parameterTypes.let {
+                        it.size == 4 && if (platform == "android_hd") {
+                            it[0] == TextView::class.java && it[1] == viewHostClass
+                        } else it[0] == viewHostClass && it[1] == TextView::class.java
+                    }
+                } ?: return@downloadThread
+                val listenerClass = dexHelper.findMethodInvoked(
+                    dexHelper.encodeMethodIndex(onTaskCountClickMethod),
+                    -1,
+                    1,
+                    "VL",
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@downloadThread
+                listener = class_ { name = listenerClass.name }
+                val reportMethod = dexHelper.findMethodUsingString(
+                    "meantime",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    dexHelper.encodeClassIndex(viewHostClass),
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.run {
+                    dexHelper.findMethodInvoking(
+                        this,
+                        -1,
+                        2,
+                        "VLI",
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).firstOrNull()?.let {
+                        dexHelper.decodeMethodIndex(it)
+                    }
+                } ?: return@downloadThread
+                reportDownload = reportDownload {
+                    class_ = class_ { name = reportMethod.declaringClass.name }
+                    method = method { name = reportMethod.name }
+                }
+            }
+            bangumiParams = bangumiParams {
+                val bangumiParamsClass = dexHelper.findMethodUsingString(
+                    "UniformSeasonParams(",
+                    true,
+                    -1,
+                    0,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@bangumiParams
+                class_ = class_ { name = bangumiParamsClass.name }
+                paramsToMap = method {
+                    name = bangumiParamsClass.declaredMethods.firstOrNull {
+                        it.returnType == java.util.Map::class.java
+                    }?.name ?: return@method
+                }
+            }
+            gsonHelper = gsonHelper {
+                val gsonClass = dexHelper.findMethodUsingString(
+                    "AssertionError (GSON",
+                    true,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@gsonHelper
+                val gsonConverterClass =
+                    dexHelper.findField(dexHelper.encodeClassIndex(gsonClass), null, false)
+                        .asSequence().firstNotNullOfOrNull {
+                            dexHelper.decodeFieldIndex(it)?.takeIf { f ->
+                                f.isStatic && f.isFinal && f.isPublic
+                            }?.declaringClass?.takeIf { c ->
+                                c.declaredMethods.any { m ->
+                                    m.returnType == gsonClass && m.isNotStatic
+                                }
+                            }
+                        } ?: return@gsonHelper
+                gsonConverter = class_ { name = gsonConverterClass.name }
+                gson = field {
+                    name = gsonConverterClass.declaredMethods.firstOrNull { m ->
+                        m.returnType == gsonClass && m.isNotStatic
+                    }?.name ?: return@field
+                }
+                toJson = method {
+                    name = gsonClass.declaredMethods.firstOrNull { m ->
+                        m.returnType == String::class.java && m.parameterTypes.size == 1 && m.parameterTypes[0] == Object::class.java
+                    }?.name ?: return@method
+                }
+                fromJson = method {
+                    name = gsonClass.declaredMethods.firstOrNull { m ->
+                        m.returnType == Object::class.java && m.parameterTypes.size == 2 && m.parameterTypes[0] == String::class.java && m.parameterTypes[1] == Class::class.java
+                    }?.name ?: return@method
+                }
+            }
+            playerCoreService = playerCoreService {
+                val seekToMethod = dexHelper.findMethodUsingString(
+                    "[player]seek to",
+                    true,
+                    -1,
+                    1,
+                    "VI",
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: run {
+                    val doSeekToIndex = dexHelper.findMethodUsingString(
+                        "[player]seek to",
+                        true,
+                        -1,
+                        2,
+                        "VIZ",
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).firstOrNull() ?: return@playerCoreService
+                    val doSeekToMethod =
+                        dexHelper.decodeMethodIndex(doSeekToIndex) ?: return@playerCoreService
+                    val playerCoreServiceIndex =
+                        dexHelper.encodeClassIndex(doSeekToMethod.declaringClass)
+                    dexHelper.findMethodInvoked(
+                        doSeekToIndex,
+                        -1,
+                        1,
+                        "VI",
+                        playerCoreServiceIndex,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).asSequence().firstNotNullOfOrNull {
+                        dexHelper.decodeMethodIndex(it)
+                    } ?: run {
+                        dexHelper.findMethodInvoked(
+                            doSeekToIndex,
+                            -1,
+                            2,
+                            "VIZ",
+                            playerCoreServiceIndex,
+                            null,
+                            null,
+                            null,
+                            true
+                        ).asSequence().firstNotNullOfOrNull {
+                            dexHelper.decodeMethodIndex(it)
+                        }
+                    } ?: doSeekToMethod
+                }
+                val playerCoreServiceClass = seekToMethod.declaringClass
+                seekTo = method { name = seekToMethod.name }
+                class_ = class_ { name = playerCoreServiceClass.name }
+                val onSeekCompleteMethod = dexHelper.findMethodUsingString(
+                    "[player]seek complete",
+                    true,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@playerCoreService
+                onSeekComplete = method { name = onSeekCompleteMethod.name }
+                seekCompleteListener =
+                    class_ { name = onSeekCompleteMethod.declaringClass.name }
+                getPlaybackSpeed = method {
+                    name = dexHelper.findMethodUsingString(
+                        "player_key_video_speed",
+                        true,
+                        -1,
+                        1,
+                        "FZ",
+                        dexHelper.encodeClassIndex(playerCoreServiceClass),
+                        null,
+                        null,
+                        null,
+                        true
+                    ).asSequence().firstNotNullOfOrNull {
+                        dexHelper.decodeMethodIndex(it)
+                    }?.name ?: return@method
+                }
+            }
+            val playSpeedManagerClass = ("com.bilibili.player.tangram.basic.PlaySpeedManagerImpl" from classloader) ?: run {
+                val pcsFacadeClass = dexHelper.findMethodUsingString(
+                        "Cannot switch to quality ",
+                        false,
+                        -1,
+                        -1,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@run null
 
-[Showing lines 1-1027 of 2524 (50.0KB limit). Use offset=1028 to continue.]
+                val playSpeedManagerInterface = pcsFacadeClass.declaredFields.firstNotNullOfOrNull { f ->
+                    if (f.type.isInterface && f.type.declaredMethods.size == 1) f.type else null
+                }
+                classesList.filter {
+                    it.startsWith("com.bilibili.player.tangram")
+                }.firstNotNullOfOrNull { c ->
+                    c.findClass(classloader).takeIf { it.interfaces.contains(playSpeedManagerInterface) }
+                }
+            }
+            playSpeedManager = class_ {
+                name = playSpeedManagerClass?.name ?: return@class_
+            }
+            generalResponse = class_ {
+                name = "com.bilibili.okretro.GeneralResponse"
+            }
+            pegasusFeed = pegasusFeed {
+                val fastJSONObject =
+                    dexHelper.encodeClassIndex(
+                        "com.alibaba.fastjson.JSONObject" from classloader ?: return@pegasusFeed
+                    )
+                val pegasusFeedClass = dexHelper.findMethodUsingString(
+                    "card_type is empty",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    longArrayOf(fastJSONObject),
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@pegasusFeed
+                class_ = class_ { name = pegasusFeedClass.name }
+                method = method {
+                    name = pegasusFeedClass.declaredMethods.firstOrNull {
+                        it.parameterTypes.size == 1 && it.parameterTypes[0].name == this@hookInfo.okHttp.responseBody.class_.name
+                                && it.returnType != Object::class.java
+                    }?.name ?: return@method
+                }
+            }
+            popular = popular {
+                class_ = class_ { name = "com.bapis.bilibili.app.show.popular.v1.PopularMoss" }
+                method = method {
+                    name = "index"
+                }
+            }
+            chronosSwitch = class_ {
+                val regex = Regex("""^tv\.danmaku\.chronos\.wrapper\.[^.]*$""")
+                name = classesList.filter {
+                    it.matches(regex)
+                }.firstOrNull { c ->
+                    c.findClass(classloader).declaredFields.count {
+                        it.type == Boolean::class.javaObjectType
+                    } >= 5
+                } ?: return@class_
+            }
+            subtitleSpan = class_ {
+                name = classesList.filter {
+                    it.startsWith("tv.danmaku.danmaku.subititle") ||
+                            it.startsWith("tv.danmaku.danmaku.subtitle")
+                }.firstOrNull { c ->
+                    c.findClass(classloader).interfaces.contains(LineBackgroundSpan::class.java)
+                } ?: return@class_
+            }
+            val commentSpanClass = "com.bilibili.app.comm.comment2.widget.CommentExpandableTextView"
+                .from(classloader) ?: dexHelper.findMethodUsingString(
+                "comment.catch_on_draw_exception",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                true
+            ).asSequence().firstNotNullOfOrNull {
+                dexHelper.decodeMethodIndex(it)
+            }?.declaringClass
+            commentSpan = class_ {
+                name = commentSpanClass?.name ?: return@class_
+            }
+            val viewIndex = dexHelper.encodeClassIndex(View::class.java)
+            commentLongClick = class_ {
+                val onLongClickListenerIndex = dexHelper.encodeMethodIndex(
+                    View::class.java.getDeclaredMethod(
+                        "setOnLongClickListener",
+                        View.OnLongClickListener::class.java
+                    )
+                )
+                name = dexHelper.findMethodInvoked(
+                    onLongClickListenerIndex,
+                    -1,
+                    2,
+                    "VLL",
+                    -1,
+                    longArrayOf(viewIndex, -1),
+                    null,
+                    null,
+                    false
+                ).firstOrNull {
+                    dexHelper.decodeMethodIndex(it)?.run {
+                        this !is Constructor<*> && isStatic && isPublic && (this as? Method)?.parameterTypes.let { t ->
+                            t?.get(0) == View::class.java && t[1] != CharSequence::class.java
+                        }
+                    } == true
+                }?.let {
+                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, false)
+                        .asSequence()
+                        .firstNotNullOfOrNull { m -> dexHelper.decodeMethodIndex(m) }?.declaringClass?.name
+                } ?: return@class_
+            }
+            commentLongClickNew = class_ {
+                val setExpandLinesMethod = commentSpanClass?.declaredMethods?.find {
+                    it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
+                } ?: return@class_
+                val setExpandLinesIndex = dexHelper.encodeMethodIndex(setExpandLinesMethod)
+                name = dexHelper.findMethodInvoked(
+                    setExpandLinesIndex,
+                    -1,
+                    1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.findMethodInvoking(it, -1, 2, "VLL", -1, null, null, null, true)
+                        .map { m -> dexHelper.decodeMethodIndex(m) }
+                        .firstOrNull()?.declaringClass?.name
+                } ?: return@class_
+            }
+            okio = okIO {
+                val responseClassIndex =
+                    dexHelper.encodeClassIndex(responseBodyClass ?: return@okIO)
+                val createMethodIndex = dexHelper.findMethodUsingString(
+                    "source == null",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    responseClassIndex,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull() ?: return@okIO
+                val wrapperClass = dexHelper.findMethodInvoking(
+                    createMethodIndex,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it).takeIf { m ->
+                        m is Constructor<*>
+                    }
+                }?.declaringClass ?: return@okIO
+                class_ = class_ { name = wrapperClass.name }
+                val okioField = wrapperClass.declaredFields.firstOrNull { f ->
+                    f.type.isAbstract
+                } ?: return@okIO
+                field = field { name = okioField.name }
+                val okioLenField = wrapperClass.declaredFields.firstOrNull { f ->
+                    f.type == Long::class.javaPrimitiveType
+                } ?: return@okIO
+                length = field { name = okioLenField.name }
+            }
+            okioBuffer = okIOBuffer {
+                val okioBufferClass = dexHelper.findMethodUsingString(
+                    "already attached to a buffer",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull {
+                    dexHelper.decodeMethodIndex(it)
+                }.firstNotNullOfOrNull {
+                    val method = it as? Method ?: return@firstNotNullOfOrNull null
+                    val firstParameterType = method.parameterTypes.firstOrNull()
+                    val returnType = method.returnType
+                    when {
+                        method.declaringClass?.name?.startsWith("okio") != true -> null
+                        // https://github.com/square/okio/blob/okio-parent-2.0.0-RC1/okio/jvm/src/main/java/okio/Buffer.kt#L1717
+                        firstParameterType == null || firstParameterType == returnType -> it.declaringClass
+                        // https://github.com/square/okio/blob/parent-2.10.0/okio/src/commonMain/kotlin/okio/internal/Buffer.kt#L1509
+                        else -> firstParameterType
+                    }
+                } ?: return@okIOBuffer
+                class_ = class_ { name = okioBufferClass.name }
+                val okioInputStreamMethod = okioBufferClass.declaredMethods.firstOrNull {
+                    it.parameterTypes.isEmpty() && it.returnType == InputStream::class.java
+                } ?: return@okIOBuffer
+                inputStream = method { name = okioInputStreamMethod.name }
+                val okioReadFromMethod = okioBufferClass.declaredMethods.firstOrNull {
+                    it.parameterTypes.size == 1 && it.parameterTypes[0] == InputStream::class.java
+                } ?: return@okIOBuffer
+                readFrom = method { name = okioReadFromMethod.name }
+            }
+            classesList.filter {
+                it.startsWith("com.bilibili.bplus.followinglist.module.item")
+                        && View.OnLongClickListener::class.java.isAssignableFrom(it.on(classloader))
+            }.let { l -> dynDescHolderListener.addAll(l.toList().map { class_ { name = it } }) }
+            descCopy = descCopy {
+                classesList.filter {
+                    it.startsWith("com.bilibili.ship.theseus.ugc.intro.ugcheadline.UgcIntroductionComponent")
+                }.map { it.on(classloader) }.flatMap { c ->
+                    c.declaredMethods.filter {
+                        it.isPublic && it.parameterCount == 2 && it.parameterTypes[0] == View::class.java && it.parameterTypes[1] == ClickableSpan::class.java
+                    }
+                }.forEach {
+                    classes += class_ { name = it.declaringClass.name }
+                    methods += method { name = it.name }
+                }
+
+                val descViewHolderClass = dexHelper.findMethodUsingString(
+                    "AV%d",
+                    false,
+                    -1,
+                    0,
+                    "V",
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass ?: return@descCopy
+                val descViewHolderIndex = dexHelper.encodeClassIndex(descViewHolderClass)
+                val copyMethodIndex = dexHelper.findMethodUsingString(
+                    "clipboard",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    descViewHolderIndex,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull() ?: return@descCopy
+                val toCopyMethodIndex = dexHelper.findMethodInvoked(
+                    copyMethodIndex,
+                    -1,
+                    3,
+                    "VLZL",
+                    descViewHolderIndex,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull() ?: return@descCopy
+                val clickableSpanIndex = dexHelper.encodeClassIndex(ClickableSpan::class.java)
+                dexHelper.findMethodInvoked(
+                    toCopyMethodIndex,
+                    -1,
+                    2,
+                    "VLL",
+                    -1,
+                    longArrayOf(viewIndex, clickableSpanIndex),
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull {
+                    dexHelper.decodeMethodIndex(it)
+                }.forEach {
+                    classes += class_ { name = it.declaringClass.name }
+                    methods += method { name = it.name }
+                }
+            }
+            comment3Copy = comment3Copy {
+                classesList.filter {
+                    it.startsWith("com.bilibili.app.comment3.ui.holder.handle.CommentContentRichTextHandler")
+                }.map { it.on(classloader) }.flatMap { c ->
+                    c.declaredMethods.filter {
+                        (it.isPrivate && it.parameterCount == 6 && it.parameterTypes[5] == View::class.java) ||
+                                (it.isPrivate && it.parameterCount == 3 && it.parameterTypes[2] == View::class.java)
+                    }
+                }.firstOrNull()?.let {
+                    Log.d(it.declaringClass.name + it.name)
+                    class_ = class_ { name = it.declaringClass.name }
+                    method = method { name = it.name }
+                    comment3ViewIndex = it.parameterCount - 1
+                }
+            }
+            dexHelper.findMethodUsingString(
+                "BangumiAllButton",
+                true, -1, 0, null, -1, null, null, null, true
+            ).firstOrNull()?.let {
+                dexHelper.decodeMethodIndex(it)
+            }?.declaringClass?.declaringClass?.let {
+                bangumiSeason = class_ { name = it.name }
+                bangumiSeasonActivityEntrance = method {
+                    name = it.declaredMethods.firstOrNull {
+                        it.parameterTypes.isEmpty() && it.genericReturnType.toString()
+                            .contains("ActivityEntrance")
+                    }?.name ?: return@method
+                }
+            }
+            kanBan = kanBan {
+                val statusClass =
+                    "tv.danmaku.bili.ui.kanban.KanBanUserStatus".findClassOrNull(classloader)
+                        ?: return@kanBan
+                statusClass.runCatchingOrNull {
+                    getDeclaredMethod("isUseKanBan")
+                }?.let {
+                    dexHelper.findMethodInvoked(
+                        dexHelper.encodeMethodIndex(it),
+                        -1,
+                        1,
+                        "VL",
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).firstOrNull()
+                }?.let {
+                    dexHelper.decodeMethodIndex(it)
+                }?.let {
+                    class_ = class_ { name = it.declaringClass.name }
+                    method = method { name = it.name }
+                }
+            }
+            toastHelper = toastHelper {
+                val showToastCallerIndex = dexHelper.findMethodUsingString(
+                    "main.lessonmodel.enterdetail.change-pswd-success.click",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull() ?: return@toastHelper
+                val contextIndex = dexHelper.encodeClassIndex(Context::class.java)
+                val stringIndex = dexHelper.encodeClassIndex(String::class.java)
+                val showToastMethod = dexHelper.findMethodInvoking(
+                    showToastCallerIndex,
+                    -1,
+                    3,
+                    "VLLI",
+                    -1,
+                    longArrayOf(contextIndex, stringIndex, -1),
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@toastHelper
+                val toastHelperClass = showToastMethod.declaringClass
+                class_ = class_ { name = toastHelperClass.name }
+                show = method { name = showToastMethod.name }
+                cancel = method {
+                    name = toastHelperClass.declaredMethods.firstOrNull {
+                        it.isStatic && it.parameterTypes.isEmpty()
+                    }?.name ?: return@method
+                }
+            }
+            brotliInputStream = class_ {
+                name = dexHelper.findMethodUsingString(
+                    "Brotli decoder initialization failed",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.declaringClass?.name ?: return@class_
+            }
+            dexHelper.findMethodUsingString(
+                "player.player.story-button.0.player",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                false
+            ).asSequence().mapNotNull {
+                val clazz = dexHelper.decodeMethodIndex(it)?.declaringClass
+                val method = clazz?.declaredMethods?.find { m ->
+                    m.isStatic && m.parameterTypes.size == 1 && m.parameterTypes[0] == clazz && m.returnType == Boolean::class.javaPrimitiveType
+                }
+                if (clazz != null && method != null) {
+                    playerFullStoryWidget {
+                        class_ = class_ { name = clazz.name }
+                        this.method = method { name = method.name }
+                    }
+                } else null
+            }.let { playerFullStoryWidget.addAll(it.toList()) }
+            biliCall = biliCall {
+                val biliCallClass = "com.bilibili.okretro.call.BiliCall".from(classloader)
+                    ?: dexHelper.findMethodUsingString(
+                        "Any arguments of BiliCall constructor can not be null",
+                        false,
+                        -1,
+                        -1,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).asSequence().firstNotNullOfOrNull {
+                        dexHelper.decodeMethodIndex(it)
+                    }?.declaringClass ?: return@biliCall
+                val setParserMethod = biliCallClass.methods.find {
+                    it.parameterTypes.size == 1 && it.parameterTypes[0].let { c ->
+                        c.isInterface && c.interfaces.size == 1 && c.interfaces[0].declaredMethods.size == 1
+                    }
+                } ?: return@biliCall
+                val requestFiled = biliCallClass.declaredFields.find {
+                    it.type.name == this@hookInfo.okHttp.request.class_.name
+                } ?: return@biliCall
+                class_ = class_ { name = biliCallClass.name }
+                parser = class_ { name = setParserMethod.parameterTypes[0].name }
+                setParser = method { name = setParserMethod.name }
+                request = field { name = requestFiled.name }
+            }
+            biliConfig = biliConfig {
+                val biliConfigClass = "com.bilibili.api.BiliConfig".from(classloader)
+                    ?: dexHelper.findMethodUsingString(
+                        "Call BiliConfig.init() first!",
+                        false,
+                        -1,
+                        -1,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).asSequence().firstNotNullOfOrNull {
+                        dexHelper.decodeMethodIndex(it)
+                    }?.declaringClass ?: return@biliConfig
+                class_ = class_ {
+                    name = biliConfigClass.name
+                }
+                val biliConfigClassIdx = dexHelper.encodeClassIndex(biliConfigClass)
+                val loginMethodIdx = dexHelper.findMethodUsingString(
+                    "url_find_pwd_no_sms",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstOrNull() ?: return@biliConfig
+                dexHelper.findMethodInvoking(
+                    loginMethodIdx,
+                    -1,
+                    0,
+                    null,
+                    biliConfigClassIdx,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                }?.let {
+                    getAppKey = method { name = it.name }
+                }
+            }
+            dexHelper.findMethodUsingString(
+                "im.chat-group.msg.repost.click",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                true
+            ).asSequence().mapNotNull {
+                dexHelper.decodeMethodIndex(it) as? Method
+            }.find { method ->
+                // 跨版本匹配: 方法在 ConversationActivity 中，或在捕获了
+                // ConversationActivity 的 lambda 类中。用 Activity 类型做混淆无关匹配
+                val dc = method.declaringClass
+                Activity::class.java.isAssignableFrom(dc) ||
+                        dc.declaredFields.any {
+                            Activity::class.java.isAssignableFrom(it.type)
+                        }
+            }?.let { method ->
+                // 跨版本获取 BaseTypedMessage: 旧版为方法参数，新版为 captured field
+                val btmClass = method.parameterTypes.getOrNull(1)
+                    ?: method.declaringClass.declaredFields.firstNotNullOfOrNull { f ->
+                        f.type.takeIf { t ->
+                            t != String::class.java && !t.isPrimitive &&
+                                    t.declaredMethods.any { m ->
+                                        m.returnType == String::class.java && m.parameterTypes.isEmpty()
+                                    }
+                        }
+                    }
+                    ?: return@let
+                val getContentStringMethod = btmClass.declaredMethods.find { m ->
+                    m.returnType == String::class.java && m.parameterTypes.isEmpty()
+                } ?: return@let
+                onOperateClick = method { name = method.name }
+                operateClickHostClass = class_ { name = method.declaringClass.name }
+                getContentString = method { name = getContentStringMethod.name }
+            }
+            livePagerRecyclerView = class_ {
+                val liveVerticalPagerView =
+                    "com.bilibili.bililive.room.ui.roomv3.vertical.widget.LiveVerticalPagerView"
+                        .from(classloader) ?: return@class_
+                name = liveVerticalPagerView.declaredFields.find {
+                    View::class.java.isAssignableFrom(it.type)
+                }?.type?.name ?: return@class_
+            }
+            updateInfoSupplier = updateInfoSupplier {
+                val checkMethod = dexHelper.findMethodUsingString(
+                    "Do sync http request.",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@updateInfoSupplier
+                class_ = class_ { name = checkMethod.declaringClass.name }
+                check = method { name = checkMethod.name }
+            }
+            playerPreloadHolder = playerPreloadHolder {
+                dexHelper.findMethodUsingString(
+                    "preloadKey is null",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.run {
+                    val stringClassIndex = dexHelper.encodeClassIndex(String::class.java)
+                    dexHelper.findMethodInvoking(
+                        this,
+                        stringClassIndex,
+                        2,
+                        "LLL",
+                        -1,
+                        null,
+                        longArrayOf(stringClassIndex),
+                        null,
+                        true
+                    ).firstOrNull()?.let {
+                        dexHelper.decodeMethodIndex(it)
+                    }
+                }?.let {
+                    class_ = class_ { name = it.declaringClass.name }
+                    get = method { name = it.name }
+                    return@playerPreloadHolder
+                }
+                // 粉版 7.39.0+
+                val geminiPreloadClass = dexHelper.findMethodUsingString(
+                    "PreloadData(type=",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass?.declaringClass
+                } ?: return@playerPreloadHolder
+                geminiPreloadClass.declaredMethods.firstOrNull {
+                    it.isPublic && it.parameterTypes.count() == 1
+                }?.let {
+                    class_ = class_ { name = it.declaringClass.name }
+                    get = method { name = it.name }
+                }
+            }
+            dexHelper.findMethodUsingString(
+                "player.unite_login_qn",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                false
+            ).asSequence().mapNotNull {
+                dexHelper.decodeMethodIndex(it)?.let { m ->
+                    playerQualityService {
+                        class_ = class_ { name = m.declaringClass.name }
+                        getDefaultQnThumb = method { name = m.name }
+                    }
+                }
+            }.let { playerQualityService.addAll(it.toList()) }
+            playerSettingHelper = playerSettingHelper {
+                val getDefaultQnMethod = dexHelper.findMethodUsingString(
+                    "quality settings:",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@playerSettingHelper
+                class_ = class_ { name = getDefaultQnMethod.declaringClass.name }
+                getDefaultQn = method { name = getDefaultQnMethod.name }
+            }
+            val autoSupremumQualityClass = dexHelper.findMethodUsingString(
+                "AutoSupremumQuality(loginHalfScreen=",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                true
+            ).asSequence().firstNotNullOfOrNull {
+                dexHelper.decodeMethodIndex(it)
+            }?.declaringClass?.also {
+                autoSupremumQuality = autoSupremumQuality {
+                    class_ = class_ {
+                        name = it.name
+                    }
+                }
+            }
+            qualityStrategyProvider = qualityStrategyProvider {
+                val buildStrategyMethod = dexHelper.findMethodUsingString(
+                    "Quality Strategy share:",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@qualityStrategyProvider
+                val providerClass = buildStrategyMethod.declaringClass
+                val selectQualityMethod = providerClass.declaredMethods.asSequence().filter {
+                    it.parameterCount == 3 && it.parameterTypes.contentEquals(
+                        arrayOf(
+                            autoSupremumQualityClass,
+                            Boolean::class.javaPrimitiveType,
+                            Boolean::class.javaPrimitiveType
+                        )
+                    )
+                }.firstNotNullOfOrNull { method ->
+                    val methodIdx = dexHelper.encodeMethodIndex(method)
+                    val isConnectedMethods = dexHelper.findMethodInvoking(
+                        methodIdx,
+                        dexHelper.encodeClassIndex(Int::class.javaPrimitiveType!!),
+                        1,
+                        null,
+                        -1,
+                        longArrayOf(dexHelper.encodeClassIndex(Context::class.java)),
+                        null,
+                        null,
+                        true
+                    )
+                    if (isConnectedMethods.isEmpty()) method else null
+                } ?: return@qualityStrategyProvider
+                class_ = class_ { name = providerClass.name }
+                selectQuality = method { name = selectQualityMethod.name }
+            }
+            liveRtcHelper = liveRtcHelper {
+                val liveRtcEnable = dexHelper.findMethodUsingString(
+                    "systemSupportLiveP2P",
+                    true,
+                    dexHelper.encodeClassIndex(Boolean::class.java),
+                    0,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@liveRtcHelper
+                liveRtcEnableClass = class_ { name = liveRtcEnable.declaringClass.name }
+                liveRtcEnableMethod = method { name = liveRtcEnable.name }
+            }
+            val themeColorsClass = dexHelper.findMethodUsingString(
+                "GarbThemeColors(garb=",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                true
+            ).firstOrNull()?.let {
+                dexHelper.decodeMethodIndex(it)
+            }?.declaringClass?.also {
+                themeColors = class_ { name = it.name }
+            }
+            builtInThemes = builtInThemes {
+                val themeColorsConstIdx = themeColorsClass?.declaredConstructors?.maxByOrNull {
+                    it.parameterTypes.size
+                }?.let { dexHelper.encodeMethodIndex(it) } ?: return@builtInThemes
+                val clazz = dexHelper.findMethodInvoked(
+                    themeColorsConstIdx,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.run {
+                    dexHelper.findMethodInvoking(
+                        this,
+                        dexHelper.encodeClassIndex(Map::class.java),
+                        0,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        true
+                    ).firstOrNull()?.let {
+                        dexHelper.decodeMethodIndex(it)
+                    }
+                }?.declaringClass ?: return@builtInThemes
+                val field = clazz.declaredFields.firstOrNull {
+                    it.type == Map::class.java
+                } ?: return@builtInThemes
+                class_ = class_ { name = clazz.name }
+                all = field { name = field.name }
+            }
+            biliGlobalPreference = biliGlobalPreference {
+                val clazz = "com.bilibili.base.BiliGlobalPreferenceHelper".from(classloader)
+                    ?: dexHelper.findMethodUsingString(
+                        "instance.bili_preference",
+                        false,
+                        -1,
+                        -1,
+                        null,
+                        -1,
+                        null,
+                        null,
+                        null,
+                        false
+                    ).asSequence().firstNotNullOfOrNull { idx ->
+                        dexHelper.decodeMethodIndex(idx)?.declaringClass?.takeIf { !it.superclass.isAbstract }
+                    } ?: return@biliGlobalPreference
+                val method = clazz.declaredMethods.firstOrNull {
+                    it.isStatic && it.parameterTypes.isEmpty() && it.returnType == SharedPreferences::class.java
+                } ?: return@biliGlobalPreference
+                class_ = class_ { name = clazz.name }
+                get = method { name = method.name }
+            }
+            cardClickProcessor = cardClickProcessor {
+                val method = dexHelper.findMethodUsingString(
+                    "action:feed:dislike_reason",
+                    false,
+                    -1,
+                    5,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).firstOrNull()?.let {
+                    dexHelper.decodeMethodIndex(it)
+                } ?: return@cardClickProcessor
+                class_ = class_ { name = method.declaringClass.name }
+                onFeedClicked = method { name = method.name }
+            }
+            dexHelper.findMethodUsingString(
+                "PublishToFollowingConfig(visible=",
+                false,
+                -1,
+                -1,
+                null,
+                -1,
+                null,
+                null,
+                null,
+                true
+            ).firstOrNull()?.let {
+                dexHelper.decodeMethodIndex(it)?.declaringClass
+            }?.let {
+                publishToFollowingConfig = class_ { name = it.name }
+            }
+
+            continuation = continuation {
+                val continuationImpl = dexHelper.findMethodUsingString(
+                    "create(Continuation) has not been overridden",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                } ?: return@continuation
+                val continuation = continuationImpl.interfaces.firstOrNull() ?: return@continuation
+                class_ = class_ { name = continuation.name }
+            }
+            vipQualityTrialService = vipQualityTrialService {
+                val serviceClass = dexHelper.findMethodUsingString(
+                    "go to buy vip: ",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                }.firstOrNull {
+                    it.name.startsWith("com.bilibili")
+                } ?: return@vipQualityTrialService
+                val canTrialMethod = serviceClass.declaredMethods.asSequence().filter {
+                    it.returnType == Boolean::class.javaPrimitiveType && it.parameterCount == 0
+                }.firstNotNullOfOrNull { candidate ->
+                    val getTrialInfoMethods = dexHelper.findMethodInvoking(
+                        dexHelper.encodeMethodIndex(candidate),
+                        -1,
+                        0,
+                        null,
+                        dexHelper.encodeClassIndex(serviceClass),
+                        null,
+                        null,
+                        null,
+                        true
+                    )
+                    if (getTrialInfoMethods.isNotEmpty()) candidate else null
+                } ?: return@vipQualityTrialService
+                class_ = class_ { name = serviceClass.name }
+                canTrial = method { name = canTrialMethod.name }
+            }
+            liveQuality = liveQuality {
+                val utilClass = dexHelper.findMethodUsingString(
+                    "select 秒开 play url --codec：",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).map {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                }.firstOrNull() ?: return@liveQuality
+                val selectorDataClass = dexHelper.findMethodUsingString(
+                    "LiveUrlSelectorData(playUrl=",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).map {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                }.firstOrNull() ?: return@liveQuality
+                val buildSelectorDataMethod = utilClass.declaredMethods.firstOrNull {
+                    it.returnType == selectorDataClass && it.parameterCount == 1 && it.parameterTypes[0] == Uri::class.java
+                } ?: return@liveQuality
+                val switchAutoMethod = dexHelper.findMethodUsingString(
+                    "switchAuto ",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).map {
+                    dexHelper.decodeMethodIndex(it)
+                }.firstOrNull() ?: return@liveQuality
+                val interceptorClass = dexHelper.findMethodUsingString(
+                    "inject common param to body failure : ",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).map {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                }.firstOrNull() ?: return@liveQuality
+                val interceptMethod = interceptorClass.declaredMethods.firstOrNull {
+                    it.isPublic && it.parameterCount == 1 && it.returnType == it.parameterTypes[0]
+                } ?: return@liveQuality
+                selectUtil = livePlayUrlSelectUtil {
+                    class_ = class_ { name = utilClass.name }
+                    buildSelectorData = method { name = buildSelectorDataMethod.name }
+                }
+                sourceService = liveRTCSourceServiceImpl {
+                    class_ = class_ { name = switchAutoMethod.declaringClass.name }
+                    switchAuto = method { name = switchAutoMethod.name }
+                }
+                interceptor = defaultRequestIntercept {
+                    class_ = class_ { name = interceptorClass.name }
+                    intercept = method { name = interceptMethod.name }
+                }
+            }
+            preBuiltConfig = preBuiltConfig {
+                val getMap = dexHelper.findMethodUsingString(
+                    "/config.json",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull { dexHelper.decodeMethodIndex(it) }
+                    .firstOrNull { it.declaringClass.name.contains("blconfig") }
+                    ?: return@preBuiltConfig
+                class_ = class_ { name = getMap.declaringClass.name }
+                get = method { name = getMap.name }
+            }
+            dataSP = dataSP {
+                val spxClass =
+                    ("com.bilibili.lib.blkv.SharedPrefX" from classloader) ?: return@dataSP
+                val blkvClass = ("com.bilibili.lib.blkv.BLKV" from classloader) ?: return@dataSP
+                val getBLSP = runCatchingOrNull {
+                    blkvClass.getDeclaredMethod(
+                        "getBLSharedPreferences",
+                        Context::class.java,
+                        File::class.java,
+                        Boolean::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    )
+                } ?: return@dataSP
+                val getDataSP = dexHelper.findMethodInvoked(
+                    dexHelper.encodeMethodIndex(getBLSP),
+                    dexHelper.encodeClassIndex(spxClass),
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    false
+                ).asSequence().mapNotNull {
+                    dexHelper.decodeMethodIndex(it)
+                }.firstOrNull {
+                    Log.d(it)
+                    it.declaringClass.name.startsWith("com.bilibili.lib.blconfig.internal.TypedContext")
+                } ?: return@dataSP
+                class_ = class_ { name = getDataSP.declaringClass.name }
+                get = method { name = getDataSP.name }
+            }
+            pegasusParser = class_ {
+                val getPegasusParser = dexHelper.findMethodUsingString(
+                    "[Pegasus]PegasusParser",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().mapNotNull { dexHelper.decodeMethodIndex(it) }.firstOrNull()
+                    ?: return@class_
+                name = getPegasusParser.declaringClass.name
+            }
+            resolveClientCompanion = resolveClientCompanion {
+                val resolveClientClass = dexHelper.findMethodUsingString(
+                    "Invalid segment id: %s, segment list size:%s",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    true
+                ).asSequence().firstNotNullOfOrNull {
+                    dexHelper.decodeMethodIndex(it)?.declaringClass
+                } ?: return@resolveClientCompanion
+                val resolveClientCompanionClass = "${resolveClientClass.name}\$a".from(classloader)
+                    ?: return@resolveClientCompanion
+                val paramsClass =
+                    "com.bilibili.app.gemini.base.player.GeminiCommonResolverParams".from(
+                        classloader
+                    )
+                val videoDownloadEntryClass =
+                    "com.bilibili.videodownloader.model.VideoDownloadEntry".from(classloader)
+                val buildParamsMethod = resolveClientCompanionClass.declaredMethods.firstOrNull {
+                    it.returnType == paramsClass && it.parameterCount == 1 && it.parameterTypes[0] == videoDownloadEntryClass
+                } ?: return@resolveClientCompanion
+                class_ = class_ { name = resolveClientCompanionClass.name }
+                buildCommonResolverParams = method { name = buildParamsMethod.name }
+            }
+            gCommonResolverParams = gCommonResolverParams {
+                val commonResolverParamsClass =
+                    "com.bilibili.app.gemini.base.player.GeminiCommonResolverParams".from(
+                        classloader
+                    ) ?: return@gCommonResolverParams
+                val setExtraContentMethod = commonResolverParamsClass.declaredMethods?.firstOrNull {
+                    it.returnType == Void.TYPE && it.parameterCount == 1 && it.parameterTypes[0] == Map::class.java
+                } ?: return@gCommonResolverParams
+                class_ = class_ { name = commonResolverParamsClass.name }
+                setExtraContent = method { name = setExtraContentMethod.name }
+            }
+            rewardAd = rewardAd {
+                val rewardAdActivityClass =
+                    "com.bilibili.ad.reward.RewardAdActivity".from(classloader) ?: return@rewardAd
+
+                class_ = class_ { name = rewardAdActivityClass.name }
+                val rewardFlagField =
+                    rewardAdActivityClass.declaredFields.filter { it.type == Boolean::class.javaPrimitiveType }
+                        .getOrNull(1) ?: return@rewardAd
+
+                rewardFlag = field { name = rewardFlagField.name }
+
+            }
+            storyPagerPlayer = storyPagerPlayer {
+                val storyPagerPlayerClass =
+                    "com.bilibili.video.story.player.StoryPagerPlayer".from(classloader) ?: return@storyPagerPlayer
+
+                class_ = class_ { name = storyPagerPlayerClass.name }
+
+                val addVideoMethod = dexHelper.findMethodUsingString(
+                    " add ",
+                    false,
+                    -1,
+                    -1,
+                    null,
+                    dexHelper.encodeClassIndex(storyPagerPlayerClass),
+                    null,
+                    longArrayOf(dexHelper.encodeClassIndex(List::class.java)),
+                    null,
+                    true
+                ).asSequence().mapNotNull {
+                    dexHelper.decodeMethodIndex(it)
+                }.firstOrNull() ?: return@storyPagerPlayer
+
+                addVideo = method { name = addVideoMethod.name }
+            }
+
+            dexHelper.close()
+        }
+
+        @Volatile
+        lateinit var instance: BiliBiliPackage
+    }
+}

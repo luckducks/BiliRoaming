@@ -27,6 +27,7 @@ android {
     sourceSets["main"].apply {
         res.srcDir("../app/src/main/res")
         java.srcDir("build/business")
+        kotlin.srcDir("build/business")
         assets.srcDir("build/businessAssets")
     }
     compileOptions {

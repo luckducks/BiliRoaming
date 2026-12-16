@@ -255,23 +255,23 @@ fun Class<*>.findField(field: String?): Field = findField(this, field)
 
 fun Class<*>.findFieldOrNull(field: String?): Field? = findFieldIfExists(this, field)
 
-fun <T> T.setIntField(field: String?, value: Int) = apply {
+fun <T : Any> T.setIntField(field: String?, value: Int) = apply {
     setIntField(this, field, value)
 }
 
-fun <T> T.setLongField(field: String?, value: Long) = apply {
+fun <T : Any> T.setLongField(field: String?, value: Long) = apply {
     setLongField(this, field, value)
 }
 
-fun <T> T.setObjectField(field: String?, value: Any?) = apply {
+fun <T : Any> T.setObjectField(field: String?, value: Any?) = apply {
     setObjectField(this, field, value)
 }
 
-fun <T> T.setBooleanField(field: String?, value: Boolean) = apply {
+fun <T : Any> T.setBooleanField(field: String?, value: Boolean) = apply {
     setBooleanField(this, field, value)
 }
 
-fun <T> T.setFloatField(field: String?, value: Float) = apply {
+fun <T : Any> T.setFloatField(field: String?, value: Float) = apply {
     setFloatField(this, field, value)
 }
 
