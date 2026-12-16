@@ -60,7 +60,7 @@ val prepareBusiness by tasks.registering {
     doLast {
         project.sync {
             from(main.resolve("java")); into(out)
-            exclude("**/XposedInit.kt", "**/MainActivity.kt", "**/utils/KotlinXposedHelper.kt", "**/hook/SSLHook.kt", "**/utils/Utils.kt", "**/BiliBiliPackage.kt", "**/network/BiliRoamingApi.kt", "**/utils/Log.kt", "**/hook/AutoLikeHook.kt", "**/hook/MusicNotificationHook.kt", "**/hook/PegasusHook.kt")
+            exclude("**/XposedInit.kt", "**/MainActivity.kt", "**/utils/KotlinXposedHelper.kt", "**/hook/SSLHook.kt", "**/hook/LongPressSpeed.kt", "**/utils/Utils.kt", "**/BiliBiliPackage.kt", "**/network/BiliRoamingApi.kt", "**/utils/Log.kt", "**/hook/AutoLikeHook.kt", "**/hook/MusicNotificationHook.kt", "**/hook/PegasusHook.kt")
         }
         project.sync { from(main.resolve("assets")); into(assets); exclude("xposed_init") }
         val proto = main.resolve("proto")

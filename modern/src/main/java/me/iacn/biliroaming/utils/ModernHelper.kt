@@ -28,7 +28,7 @@ private fun bind(m: Executable, before: Hooker?, after: Hooker?): Unhook? = try 
         call.result
     }
 } catch (e: Exception) { Log.e(e); null }
-private fun Class<*>.types(args: Array<out Any?>) = args.map { if (it is Class<*>) it else Class.forName(it as String,false,classLoader) }.toTypedArray()
+private fun Class<*>.types(args: Array<out Any?>) = args.map { if (it is Class<*>) it else findClass(it as String, classLoader) }.toTypedArray()
 private fun Class<*>.resolve(name:String?, args:Array<out Any?>) = runCatchingOrNull { getDeclaredMethod(name ?: return@runCatchingOrNull null,*types(args)) }
 fun Member.hookBeforeMethod(hooker: Hooker) = bind(this as Executable, hooker, null)
 fun Class<*>.hookBeforeMethod(method: String?, vararg args: Any?, hooker: Hooker) = resolve(method, args)?.hookBeforeMethod(hooker)
@@ -37,7 +37,22 @@ fun Class<*>.hookBeforeAllMethods(methodName: String?, hooker: Hooker) = declare
 fun Class<*>.hookBeforeConstructor(vararg args: Any?, hooker: Hooker) = runCatchingOrNull { getDeclaredConstructor(*types(args)).hookBeforeMethod(hooker) }
 fun Class<*>.hookBeforeAllConstructors(hooker: Hooker) = declaredConstructors.mapNotNull { it.hookBeforeMethod(hooker) }.toSet()
 fun Member.hookAfterMethod(hooker: Hooker) = bind(this as Executable, null, hooker)
-fun Class<*>.hookAfterMethod(method: String?, vararg args: Any?, hooker: Hooker) = resolve(method, args)?.hookAfterMethod(hooker)
+fun Class<*>.hookAfterMethod(method: String?, vararg args: Any?, hooker: Hooker): Unhook? {
+    val target = resolve(method, args)
+    if (args.lastOrNull() != "com.alibaba.fastjson.parser.Feature[]") return target?.hookAfterMethod(hooker)
+    val handle = target?.hookAfterMethod { call ->
+        val result = call.result
+        try {
+            hooker(call)
+        } finally {
+            if (result != null && (result.javaClass.simpleName == "TabResponse" || result.javaClass.simpleName == "AccountMine")) {
+                android.util.Log.i("BiliRoaming102", "JsonHook: parsed " + result.javaClass.name)
+            }
+        }
+    }
+    android.util.Log.i("BiliRoaming102", "JsonHook: $name#$method registered=" + (handle != null))
+    return handle
+}
 fun String.hookAfterMethod(classLoader: ClassLoader, method: String?, vararg args: Any?, hooker: Hooker) = from(classLoader)?.hookAfterMethod(method, *args, hooker=hooker)
 fun Class<*>.hookAfterAllMethods(methodName: String?, hooker: Hooker) = declaredMethods.filter { it.name == methodName }.mapNotNull { it.hookAfterMethod(hooker) }.toSet()
 fun Class<*>.hookAfterConstructor(vararg args: Any?, hooker: Hooker) = runCatchingOrNull { getDeclaredConstructor(*types(args)).hookAfterMethod(hooker) }
@@ -47,7 +62,23 @@ fun Class<*>.replaceMethod(method:String?,vararg args:Any?,replacer:Replacer) = 
 fun String.replaceMethod(classLoader:ClassLoader,method:String?,vararg args:Any?,replacer:Replacer) = from(classLoader)?.replaceMethod(method,*args,replacer=replacer)
 fun Class<*>.replaceAllMethods(methodName:String?,replacer:Replacer) = declaredMethods.filter { it.name==methodName }.mapNotNull { it.replaceMethod(replacer) }.toSet()
 @JvmName("bridgefindClass0")
-private fun findClass(name:String,cl:ClassLoader?)=Class.forName(name,false,cl)
+private fun findClass(name: String, cl: ClassLoader?): Class<*> {
+    if (name.endsWith("[]")) {
+        val component = findClass(name.dropLast(2), cl)
+        return java.lang.reflect.Array.newInstance(component, 0).javaClass
+    }
+    return when (name) {
+        "boolean" -> java.lang.Boolean.TYPE
+        "byte" -> java.lang.Byte.TYPE
+        "char" -> java.lang.Character.TYPE
+        "short" -> java.lang.Short.TYPE
+        "int" -> java.lang.Integer.TYPE
+        "long" -> java.lang.Long.TYPE
+        "float" -> java.lang.Float.TYPE
+        "double" -> java.lang.Double.TYPE
+        else -> Class.forName(name, false, cl)
+    }
+}
 private fun findClassIfExists(name:String,cl:ClassLoader?)=runCatching { findClass(name,cl) }.getOrNull()
 private fun parents(c:Class<*>) = generateSequence<Class<*>>(c) { it.superclass }
 @JvmName("bridgefindField0")
