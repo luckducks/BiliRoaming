@@ -122,7 +122,7 @@ public final class StatusActivity extends Activity {
             } catch (RuntimeException e) {
                 result.append("\n查询失败：").append(e.getClass().getSimpleName());
             }
-            android.util.Log.i("BiliRoaming102", "status " + result.toString().replace('\n', ' '));
+            if (me.iacn.biliroaming.BuildConfig.DEBUG) android.util.Log.i("BiliRoaming102", "status " + result.toString().replace('\n', ' '));
             runOnUiThread(() -> { if (generation == request) status.setText(result); });
         });
     }

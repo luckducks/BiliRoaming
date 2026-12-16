@@ -10,7 +10,7 @@ final class Diagnostics {
         this.framework = framework;
         this.process = process;
     }
-    void event(String stage) { write(Log.INFO, stage); }
+    void event(String stage) { if (me.iacn.biliroaming.BuildConfig.DEBUG) write(Log.INFO, stage); }
     void failure(String stage, Throwable cause) {
         write(Log.ERROR, stage + " error=" + cause.getClass().getSimpleName());
     }

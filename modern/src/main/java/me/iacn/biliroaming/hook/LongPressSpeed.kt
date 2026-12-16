@@ -21,9 +21,9 @@ class LongPressSpeed(cl: ClassLoader) : BaseHook(cl) {
                 val value = sPrefs.getInt("long_press_speed", 300)
                 val original = call.args[index]
                 if (value != 300 && value > 0) call.args[index] = value / 100f
-                Log.i(tag, "LongPressSpeed: callback original=$original configured=$value argument=" + call.args[index])
+                if (me.iacn.biliroaming.BuildConfig.DEBUG) Log.i(tag, "LongPressSpeed: callback original=$original configured=$value argument=" + call.args[index])
             }
         }
-        Log.i(tag, "LongPressSpeed: registered=" + hooks.size)
+        if (me.iacn.biliroaming.BuildConfig.DEBUG) Log.i(tag, "LongPressSpeed: registered=" + hooks.size)
     }
 }

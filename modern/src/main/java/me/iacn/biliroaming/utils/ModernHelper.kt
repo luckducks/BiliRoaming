@@ -38,6 +38,7 @@ fun Class<*>.hookBeforeConstructor(vararg args: Any?, hooker: Hooker) = runCatch
 fun Class<*>.hookBeforeAllConstructors(hooker: Hooker) = declaredConstructors.mapNotNull { it.hookBeforeMethod(hooker) }.toSet()
 fun Member.hookAfterMethod(hooker: Hooker) = bind(this as Executable, null, hooker)
 fun Class<*>.hookAfterMethod(method: String?, vararg args: Any?, hooker: Hooker): Unhook? {
+    if (!me.iacn.biliroaming.BuildConfig.DEBUG) return resolve(method, args)?.hookAfterMethod(hooker)
     val target = resolve(method, args)
     if (args.lastOrNull() != "com.alibaba.fastjson.parser.Feature[]") return target?.hookAfterMethod(hooker)
     val handle = target?.hookAfterMethod { call ->

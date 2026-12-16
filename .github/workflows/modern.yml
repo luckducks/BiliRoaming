@@ -29,14 +29,31 @@ jobs:
           if [ -n "$platform" ]; then "$sdk" "$platform"; fi
           "$sdk" 'build-tools;36.0.0' 'ndk;29.0.14206865' 'cmake;4.1.2'
       - name: Test and assemble
+        if: github.event_name == 'workflow_dispatch'
         run: gradle -p modern --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx5g -Pkotlin.compiler.execution.strategy=in-process testDebugUnitTest assembleDebug
       - name: Verify package
+        if: github.event_name == 'workflow_dispatch'
         run: |
           cp modern/build/outputs/apk/debug/*.apk BiliRoaming-Modern.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose BiliRoaming-Modern.apk
           python3 modern/check_apk.py BiliRoaming-Modern.apk
           sha256sum BiliRoaming-Modern.apk | tee SHA256SUMS
+      - name: Test and assemble release
+        run: |
+          gradle -p modern --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx5g -Pkotlin.compiler.execution.strategy=in-process testReleaseUnitTest assembleRelease
+          cp modern/build/outputs/apk/release/*-unsigned.apk Modern-unsigned.apk
+          python3 modern/check_apk.py Modern-unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 Modern-unsigned.apk
+          sha256sum Modern-unsigned.apk > RELEASE-SHA256SUMS
       - uses: actions/upload-artifact@v6
+        with:
+          name: Modern-unsigned
+          path: |
+            Modern-unsigned.apk
+            RELEASE-SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: BiliRoaming-Modern
           path: |

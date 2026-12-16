@@ -62,12 +62,12 @@ object Log {
 
     @JvmStatic
     fun d(obj: Any?) {
-        doLog(ALog::d, obj)
+        if (me.iacn.biliroaming.BuildConfig.DEBUG) doLog(ALog::d, obj)
     }
 
     @JvmStatic
     fun i(obj: Any?) {
-        doLog(ALog::i, obj)
+        if (me.iacn.biliroaming.BuildConfig.DEBUG) doLog(ALog::i, obj)
     }
 
     @JvmStatic
@@ -77,12 +77,12 @@ object Log {
 
     @JvmStatic
     fun v(obj: Any?) {
-        doLog(ALog::v, obj)
+        if (me.iacn.biliroaming.BuildConfig.DEBUG) doLog(ALog::v, obj)
     }
 
     @JvmStatic
     fun w(obj: Any?) {
-        doLog(ALog::w, obj)
+        if (me.iacn.biliroaming.BuildConfig.DEBUG) doLog(ALog::w, obj)
     }
 
     private const val maxLength = 3000

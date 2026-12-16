@@ -20,7 +20,7 @@ class XposedInit {
             try {
                 hook.startHook()
                 running.add(hook)
-                android.util.Log.i("BiliRoaming102", "init-returned " + hook.javaClass.simpleName)
+                if (me.iacn.biliroaming.BuildConfig.DEBUG) android.util.Log.i("BiliRoaming102", "init-returned " + hook.javaClass.simpleName)
             } catch (e: Throwable) {
                 android.util.Log.e("BiliRoaming102", "init-error " + hook.javaClass.simpleName, e)
             }
