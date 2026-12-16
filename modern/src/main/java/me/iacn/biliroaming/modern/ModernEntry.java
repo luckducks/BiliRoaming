@@ -26,8 +26,9 @@ public final class ModernEntry extends XposedModule {
         Log.i("BiliRoaming102", message);
         try {
             var start = Instrumentation.class.getMethod("callApplicationOnCreate", Application.class);
-            hook(start).intercept(chain -> {
-                Application app = (Application) chain.getArg(0);
+            hook(start).intercept(chain -> Invocation.run(chain.getThisObject(),
+                    chain.getArgs().toArray(), call -> {
+                Application app = (Application) call.args[0];
                 if (pkg.equals(app.getPackageName()) && initialized.compareAndSet(false, true)) {
                     try {
                         observe(app);
@@ -35,8 +36,11 @@ public final class ModernEntry extends XposedModule {
                         Log.e("BiliRoaming102", "application setup failed", e);
                     }
                 }
-                return chain.proceed();
-            });
+            }, args -> chain.proceed(args), call -> {
+                if (call.error() == null && pkg.equals(((Application) call.args[0]).getPackageName())) {
+                    Log.i("BiliRoaming102", "application-complete process=" + process);
+                }
+            }));
         } catch (NoSuchMethodException e) {
             Log.e("BiliRoaming102", "missing application lifecycle", e);
         }
