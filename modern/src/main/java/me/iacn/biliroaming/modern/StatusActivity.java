@@ -14,7 +14,7 @@ import io.github.libxposed.service.XposedServiceHelper;
 
 public final class StatusActivity extends Activity {
     private static volatile XposedService current;
-    private static volatile StatusActivity visible;
+    private static volatile java.lang.ref.WeakReference<StatusActivity> visible = new java.lang.ref.WeakReference<>(null);
     private static boolean registered;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView status;
@@ -30,7 +30,7 @@ public final class StatusActivity extends Activity {
             notifyVisible();
         }
         private void notifyVisible() {
-            StatusActivity screen = visible;
+            StatusActivity screen = visible.get();
             if (screen != null) screen.runOnUiThread(screen::refresh);
         }
     }
@@ -62,17 +62,20 @@ public final class StatusActivity extends Activity {
         TextView hint = new TextView(this);
         hint.setText(R.string.description);
         panel.addView(hint);
+        TextView info = new TextView(this);
+        info.setText("诊断日志已开启 · BiliRoaming102\n可在 LSPosed 模块日志查看启动与资源检查结果");
+        panel.addView(info);
         scroll.addView(panel);
         setContentView(scroll);
     }
 
     @Override protected void onResume() {
         super.onResume();
-        visible = this;
+        visible = new java.lang.ref.WeakReference<>(this);
         refresh();
     }
     @Override protected void onPause() {
-        visible = null;
+        if (visible.get() == this) visible.clear();
         generation++;
         super.onPause();
     }
@@ -82,7 +85,7 @@ public final class StatusActivity extends Activity {
     }
 
     private void refresh() {
-        if (visible != this) return;
+        if (visible.get() != this) return;
         int request = ++generation;
         XposedService service = current;
         if (service == null) {
@@ -93,16 +96,24 @@ public final class StatusActivity extends Activity {
             StringBuilder result = new StringBuilder();
             try {
                 int api = service.getApiVersion();
-                result.append(service.getFrameworkName()).append(" · API ").append(api);
+                result.append("框架已连接 · ").append(service.getFrameworkName()).append(" · API ").append(api);
                 var scope = new ArrayList<>(service.getScope());
                 scope.retainAll(Targets.PACKAGES);
                 result.append("\n\n作用域：").append(scope.isEmpty() ? "未选择" : String.join("、", scope));
+                if (api < 102) result.append("\n需要 API 102 或更高版本");
                 if (api >= 102) {
                     var processes = new ArrayList<String>();
                     for (var target : service.getRunningTargets()) {
                         String name = target.getProcessName();
                         if (Targets.PACKAGES.stream().anyMatch(pkg -> Targets.accepts(pkg, name))) {
-                            processes.add(name + " · " + target.getState());
+                            String state = switch (target.getState()) {
+                                case UP_TO_DATE -> "正在运行当前版本";
+                                case STALE -> "仍在运行旧版，请重启客户端";
+                                case RELOADING -> "重新加载中";
+                                case FAILED -> "重新加载失败";
+                                default -> "未知状态";
+                            };
+                            processes.add(name + " · " + state + " · PID " + target.getPid());
                         }
                     }
                     result.append("\n\n运行目标：\n").append(processes.isEmpty() ? "未发现，请冷启动客户端" : String.join("\n", processes));
@@ -110,6 +121,7 @@ public final class StatusActivity extends Activity {
             } catch (RuntimeException e) {
                 result.append("\n查询失败：").append(e.getClass().getSimpleName());
             }
+            android.util.Log.i("BiliRoaming102", "status " + result.toString().replace('\n', ' '));
             runOnUiThread(() -> { if (generation == request) status.setText(result); });
         });
     }

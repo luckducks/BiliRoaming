@@ -5,25 +5,26 @@ import android.app.Application;
 import android.app.Instrumentation;
 import android.content.res.Resources;
 import android.os.Bundle;
-import android.util.Log;
+
 import java.util.concurrent.atomic.AtomicBoolean;
 import io.github.libxposed.api.XposedModule;
 
 public final class ModernEntry extends XposedModule {
     private String process;
+    private Diagnostics diagnostics;
+    private ModuleResources resources;
     private final AtomicBoolean registered = new AtomicBoolean();
     private final AtomicBoolean initialized = new AtomicBoolean();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         process = param.getProcessName();
+        diagnostics = new Diagnostics(this, process);
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
         String pkg = param.getPackageName();
         if (!Targets.accepts(pkg, process) || !registered.compareAndSet(false, true)) return;
-        String message = "ready api=" + getApiVersion() + " process=" + process;
-        log(Log.INFO, "BiliRoaming102", message);
-        Log.i("BiliRoaming102", message);
+        diagnostics.event("ready api=" + getApiVersion());
         try {
             var start = Reflect.method(Instrumentation.class, "callApplicationOnCreate", Application.class);
             new HookCompat(this).around(start, call -> {
@@ -32,26 +33,26 @@ public final class ModernEntry extends XposedModule {
                     try {
                         observe(app);
                     } catch (Exception e) {
-                        Log.e("BiliRoaming102", "application setup failed", e);
+                        diagnostics.failure("application setup failed", e);
                     }
                 }
             }, call -> {
                 if (call.error() == null && pkg.equals(((Application) call.args[0]).getPackageName())) {
-                    Log.i("BiliRoaming102", "application-complete process=" + process);
+                    diagnostics.event("application-complete");
                 }
             });
         } catch (NoSuchMethodException e) {
-            Log.e("BiliRoaming102", "missing application lifecycle", e);
+            diagnostics.failure("missing application lifecycle", e);
         }
     }
 
     private void observe(Application app) {
-        Log.i("BiliRoaming102", "application process=" + process);
+        diagnostics.event("application");
         if (process.equals(app.getPackageName())) {
             app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
                 @Override public void onActivityResumed(Activity activity) {
                     app.unregisterActivityLifecycleCallbacks(this);
-                    Log.i("BiliRoaming102", "first-resume process=" + process);
+                    diagnostics.event("first-resume");
                 }
                 @Override public void onActivityCreated(Activity activity, Bundle state) {}
                 @Override public void onActivityStarted(Activity activity) {}
@@ -63,12 +64,10 @@ public final class ModernEntry extends XposedModule {
         }
         try {
             var info = getModuleApplicationInfo();
-            Resources res = app.getPackageManager().getResourcesForApplication(info);
-            String marker = res.getString(info.descriptionRes);
-            Log.i("BiliRoaming102", "resources=" + res.getResourcePackageName(info.descriptionRes)
-                    + " nonempty=" + !marker.isEmpty() + " process=" + process);
+            resources = new ModuleResources(app, info);
+            diagnostics.event("resources=ok package=" + info.packageName);
         } catch (android.content.pm.PackageManager.NameNotFoundException | Resources.NotFoundException e) {
-            Log.w("BiliRoaming102", "module resources unavailable", e);
+            diagnostics.failure("resources=unavailable", e);
         }
     }
 }
