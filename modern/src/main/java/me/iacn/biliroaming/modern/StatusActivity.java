@@ -61,7 +61,7 @@ public final class StatusActivity extends Activity {
         refresh.setOnClickListener(v -> refresh());
         panel.addView(refresh);
         TextView hint = new TextView(this);
-        hint.setText(R.string.description);
+        hint.setText(R.string.modern_description);
         panel.addView(hint);
         TextView info = new TextView(this);
         info.setText("诊断日志已开启 · BiliRoaming102\n可在 LSPosed 模块日志查看启动与资源检查结果");
